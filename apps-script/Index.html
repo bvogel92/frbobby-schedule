@@ -190,6 +190,9 @@ a{color:var(--link)}
 /* Embedded on the parish website: the site supplies its own header. */
 .embedded .bar{display:none}
 .embedded .foot{padding-block:24px}
+/* The website sizes the frame to fit everything, so the frame itself never scrolls.
+   On iPhone, a frame that can scroll even a few pixels grabs the swipe and the page won't move. */
+html.embedded,html.embedded body{overflow:hidden}
 
 @media (max-width:760px){
   body{font-size:17px}
@@ -239,7 +242,7 @@ if (EMBED) document.documentElement.classList.add('embedded');
 
 /* When embedded, tell the parish website how tall to make the frame, and when to scroll to it. */
 function tellParent(msg) { if (!EMBED) return; try { window.top.postMessage(msg, '*'); } catch (e) { /* not framed */ } }
-function postHeight() { tellParent({ frbobbyHeight: Math.ceil(document.body.getBoundingClientRect().height) }); }
+function postHeight() { tellParent({ frbobbyHeight: Math.ceil(document.body.getBoundingClientRect().height) + 2 }); }
 
 function api(fn) {
   var args = Array.prototype.slice.call(arguments, 1);
@@ -343,8 +346,10 @@ if (BOOT.loc && locById(BOOT.loc)) { S.loc = BOOT.loc; S.step = 'type'; }
 
 function set(patch) { Object.assign(S, patch); render(); }
 function scrollTop() {
+  // Embedded, the website does the scrolling. Scrolling inside the frame as well
+  // (especially a smooth scroll) can leave iPhone Safari unable to scroll the page.
+  if (EMBED) { tellParent({ frbobbyScroll: true }); return; }
   try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
-  tellParent({ frbobbyScroll: true });
 }
 
 /* ======================================================================

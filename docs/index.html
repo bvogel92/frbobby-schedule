@@ -80,6 +80,9 @@ a{color:var(--primary)}
   frame.id = 'scheduler';
   frame.title = 'Schedule a visit with Fr. Bobby';
   frame.src = APP + '?' + q.toString();
+  // The frame is sized to fit the scheduler, so it never needs to scroll. Telling iPhone Safari
+  // so lets a swipe that starts on the scheduler scroll this page instead of getting stuck in the frame.
+  frame.setAttribute('scrolling', 'no');
   app.appendChild(frame);
 
   var shown = false;
@@ -94,13 +97,15 @@ a{color:var(--primary)}
     if (!d || typeof d !== 'object') return;
     var h = Number(d.frbobbyHeight);
     if (h >= 300 && h <= 20000) { frame.style.height = h + 'px'; show(); }
-    if (d.frbobbyScroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+    // Jump (not smooth-scroll) back to the top on each new step: a smooth scroll running while
+    // the frame changes height can freeze scrolling on iPhone Safari.
+    if (d.frbobbyScroll && window.scrollY > 0) window.scrollTo(0, 0);
   });
 
   // If the scheduler hasn't reported in after a while, offer the direct link,
   // and after longer still, show the frame at screen height in case it loaded anyway.
   setTimeout(function () { if (!shown) waiting.classList.add('is-slow'); }, 9000);
-  setTimeout(function () { if (!shown) { frame.style.height = '100vh'; } }, 15000);
+  setTimeout(function () { if (!shown) { frame.removeAttribute('scrolling'); frame.style.height = '100vh'; } }, 15000);
 })();
 </script>
 </body>
