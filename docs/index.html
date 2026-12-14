@@ -102,6 +102,19 @@ a{color:var(--primary)}
     if (d.frbobbyScroll && window.scrollY > 0) window.scrollTo(0, 0);
   });
 
+  // Konami code typed while this outer page has focus: reopen the scheduler in god mode.
+  // (When the scheduler itself has focus, it listens for the code on its own.)
+  var konami = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'], kpos = 0;
+  document.addEventListener('keydown', function (ev) {
+    var k = String(ev.key || '').toLowerCase();
+    kpos = (k === konami[kpos]) ? kpos + 1 : (k === konami[0] ? 1 : 0);
+    if (kpos === konami.length) {
+      kpos = 0;
+      q.set('mode', 'god');
+      frame.src = APP + '?' + q.toString();
+    }
+  });
+
   // If the scheduler hasn't reported in after a while, offer the direct link,
   // and after longer still, show the frame at screen height in case it loaded anyway.
   setTimeout(function () { if (!shown) waiting.classList.add('is-slow'); }, 9000);

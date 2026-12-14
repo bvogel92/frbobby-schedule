@@ -187,6 +187,19 @@ a{color:var(--link)}
 .foot{color:var(--muted);font-size:14px;text-align:center;padding:40px 20px 30px}
 .demo{background:var(--gilt-soft);color:var(--ink);font-size:14px;text-align:center;padding:6px 12px}
 
+/* ---------- friends / god mode ---------- */
+.modebar{font-size:15px;text-align:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+.modebar.friends{background:var(--green-soft);color:var(--green)}
+.modebar.god{background:var(--ink);color:var(--gilt-bright);letter-spacing:.02em}
+.modebar b{font-family:var(--display);font-weight:400;letter-spacing:.06em;text-transform:uppercase;margin-right:6px}
+.modebar .linkish{color:inherit;font-size:14px;margin-left:10px}
+.tag{display:inline-block;margin-left:8px;font-size:13px;font-weight:500;border-radius:999px;padding:1px 10px;background:var(--green-soft);color:var(--green);vertical-align:2px}
+.window,.type{-webkit-user-select:none;user-select:none}
+@media (prefers-reduced-motion:no-preference){
+  .modebar{animation:dropin .35s ease-out both}
+  @keyframes dropin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+}
+
 /* Embedded on the parish website: the site supplies its own header. */
 .embedded .bar{display:none}
 .embedded .foot{padding-block:24px}
@@ -220,6 +233,7 @@ html.embedded,html.embedded body{overflow:hidden}
 <body>
 <script type="application/json" id="boot"><?!= boot ?></script>
 <div id="demo"></div>
+<div id="modebar" aria-live="polite"></div>
 <header class="bar"><div class="wrap">
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M14 3h4v8h8v4h-8v14h-4V15H6v-4h8z"/></svg>
   <a class="who" href="#" id="homeLink">Fr. Bobby Vogel</a>
@@ -340,9 +354,32 @@ var S = {
   avail: null, availKey: '', month: null, date: null, slot: null,
   form: { name: '', email: '', phone: '', address: '', notes: '' },
   error: '', busy: false, booking: null,
-  manage: { mode: 'view' }, admin: { tab: 'upcoming', data: null, open: null, mode: null, avail: null }
+  manage: { mode: 'view' }, admin: { tab: 'upcoming', data: null, open: null, mode: null, avail: null },
+  mode: (BOOT.mode === 'friends' || BOOT.mode === 'god') ? BOOT.mode : ''   // '' | 'friends' | 'god'
 };
 if (BOOT.loc && locById(BOOT.loc)) { S.loc = BOOT.loc; S.step = 'type'; }
+
+/* Friends mode (shift/ctrl/⌘-click) and god mode (Konami code). Changing the mode reloads open times. */
+var FRIENDS_TYPE = 'dinner';
+function setMode(mode) {
+  if (S.mode === mode || S.page === 'admin') return;
+  S.mode = mode;
+  if (S.page === 'book' && S.step === 'time' && S.type) { S.availKey = ''; loadAvail(S.loc, S.type); }
+  else if (S.page === 'manage' && S.manage.mode === 'reschedule') ACT.mReschedule();
+  else render();
+}
+function renderModebar() {
+  var el = $('#modebar');
+  if (!el) return;
+  var want = S.page === 'admin' ? '' : S.mode;
+  if (el.dataset.mode === want) return;          // redraw only when the mode changes (keeps the animation from replaying)
+  el.dataset.mode = want;
+  if (!want) { el.innerHTML = ''; return; }
+  el.innerHTML = want === 'god'
+    ? '<div class="modebar god"><b>✠ God mode</b>Any day, any open time. Still no double-booking.<button class="linkish" data-act="modeOff">Turn off</button></div>'
+    : '<div class="modebar friends"><b>Friends mode</b>Sunday &amp; Monday evenings are open for dinner.<button class="linkish" data-act="modeOff">Turn off</button></div>';
+}
+function isModClick(ev) { return !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey)); }
 
 function set(patch) { Object.assign(S, patch); render(); }
 function scrollTop() {
@@ -360,6 +397,7 @@ function render() {
   if (S.page === 'manage') app.innerHTML = renderManage();
   else if (S.page === 'admin') app.innerHTML = renderAdmin();
   else app.innerHTML = renderBook();
+  renderModebar();
   var f = $('[data-autofocus]'); if (f) f.focus({ preventScroll: true });
   postHeight();
 }
@@ -411,7 +449,8 @@ function renderTypes() {
   var loc = locById(S.loc);
   var items = BOOT.types.map(function (t) {
     var right = '<span class="dur">' + durLabel(t.minutes) + '</span>';
-    var text = '<span><span class="tt">' + esc(t.name) + '</span><span class="tb">' + esc(t.blurb) + '</span>';
+    var tag = (S.mode === 'friends' && t.id === FRIENDS_TYPE) ? '<span class="tag">Sun &amp; Mon open</span>' : '';
+    var text = '<span><span class="tt">' + esc(t.name) + tag + '</span><span class="tb">' + esc(t.blurb) + '</span>';
     if (t.options) {
       text += '<span class="opts">' + t.options.map(function (o) {
         return '<button class="chip" data-act="pickType" data-id="' + t.id + '" data-detail="' + esc(o) + '">' + esc(o) + '</button>';
@@ -613,11 +652,11 @@ function renderAdminDrawer(b) {
    Actions
    ====================================================================== */
 function loadAvail(loc, type) {
-  var key = loc + '|' + type;
+  var key = loc + '|' + type + '|' + S.mode;
   if (S.availKey === key && S.avail) return;
   S.avail = null; S.availKey = key; S.date = null; S.slot = null; S.month = null;
   render();
-  api('getAvailability', loc, type).then(function (res) {
+  api('getAvailability', loc, type, null, null, S.mode).then(function (res) {
     if (S.availKey !== key) return;
     var want = S._want; S._want = null;
     var hit = want && res.days.filter(function (d) { return d.date === want && d.slots.length; })[0];
@@ -626,8 +665,15 @@ function loadAvail(loc, type) {
 }
 
 var ACT = {
-  pickLoc: function (el) { S.loc = el.dataset.id; S.step = 'type'; S.error = ''; render(); scrollTop(); },
-  pickType: function (el) { S.type = el.dataset.id; S.detail = el.dataset.detail || ''; S.step = 'time'; S.error = ''; loadAvail(S.loc, S.type); scrollTop(); },
+  pickLoc: function (el, ev) {
+    if (isModClick(ev) && S.mode !== 'god') S.mode = 'friends';
+    S.loc = el.dataset.id; S.step = 'type'; S.error = ''; render(); scrollTop();
+  },
+  pickType: function (el, ev) {
+    if (isModClick(ev) && el.dataset.id === FRIENDS_TYPE && S.mode !== 'god') S.mode = 'friends';
+    S.type = el.dataset.id; S.detail = el.dataset.detail || ''; S.step = 'time'; S.error = ''; loadAvail(S.loc, S.type); scrollTop();
+  },
+  modeOff: function () { setMode(''); },
   goStep: function (el) {
     var st = el.dataset.step; S.error = '';
     if (st === 'location') { S.type = null; S.slot = null; }
@@ -653,7 +699,7 @@ var ACT = {
 
   mReschedule: function () {
     var M = S.manage; M.mode = 'reschedule'; M.avail = null; M.date = null; M.slot = null; M.month = null; S.error = ''; render();
-    api('getAvailability', M.b.location, M.b.type, M.b.id, BOOT.token).then(function (res) { M.avail = res; M.date = firstOpen(res.days); render(); })
+    api('getAvailability', M.b.location, M.b.type, M.b.id, BOOT.token, S.mode).then(function (res) { M.avail = res; M.date = firstOpen(res.days); render(); })
       .catch(function (e) { S.error = e.message; M.mode = 'view'; render(); });
   },
   mDate: function (el) { S.manage.date = el.dataset.date; S.manage.slot = null; render(); },
@@ -663,7 +709,7 @@ var ACT = {
   mCancelAsk: function () { S.manage.mode = 'cancel'; render(); },
   mConfirmMove: function () {
     var M = S.manage; S.busy = true; S.error = ''; render();
-    api('rescheduleBooking', M.b.id, BOOT.token, M.slot).then(function (b) { S.busy = false; M.b = b; M.mode = 'done'; M.lastAction = 'moved'; render(); scrollTop(); })
+    api('rescheduleBooking', M.b.id, BOOT.token, M.slot, S.mode).then(function (b) { S.busy = false; M.b = b; M.mode = 'done'; M.lastAction = 'moved'; render(); scrollTop(); })
       .catch(function (e) { S.busy = false; S.error = e.message; render(); });
   },
   mCancel: function () {
@@ -714,6 +760,25 @@ document.addEventListener('click', function (ev) {
   var fn = ACT[el.dataset.act];
   if (fn) { if (el.tagName === 'BUTTON') ev.preventDefault(); fn(el, ev); }
 });
+/* On a Mac, control-click opens the right-click menu instead of clicking — treat it as a friends-mode click. */
+document.addEventListener('contextmenu', function (ev) {
+  if (!ev.ctrlKey || S.page !== 'book') return;
+  var el = ev.target.closest('[data-act="pickLoc"],[data-act="pickType"][data-id="' + FRIENDS_TYPE + '"]');
+  if (!el || el.disabled) return;
+  ev.preventDefault();
+  ACT[el.dataset.act](el, ev);
+});
+/* Konami code: ↑ ↑ ↓ ↓ ← → ← → B A */
+(function () {
+  var seq = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'], pos = 0;
+  document.addEventListener('keydown', function (ev) {
+    var tg = ev.target && ev.target.tagName;
+    if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return;
+    var k = String(ev.key || '').toLowerCase();
+    pos = (k === seq[pos]) ? pos + 1 : (k === seq[0] ? 1 : 0);
+    if (pos === seq.length) { pos = 0; setMode('god'); }
+  });
+})();
 document.addEventListener('input', function (ev) {
   if (ev.target.form && ev.target.form.id === 'bookForm' && ev.target.name in S.form) S.form[ev.target.name] = ev.target.value;
 });
@@ -727,7 +792,7 @@ document.addEventListener('submit', function (ev) {
     : f.phone.replace(/\D/g, '').length < 10 ? 'Please enter a phone number with area code.' : (t.needsAddress && f.address.length < 6) ? 'Please enter the address where dinner will be.' : '';
   if (err) { S.error = err; render(); return; }
   S.busy = true; S.error = ''; render();
-  api('createBooking', Object.assign({ location: S.loc, type: S.type, detail: S.detail, start: S.slot, website: fd.get('website') }, f))
+  api('createBooking', Object.assign({ location: S.loc, type: S.type, detail: S.detail, start: S.slot, website: fd.get('website'), mode: S.mode }, f))
     .then(function (b) { S.busy = false; S.booking = b; S.step = 'done'; render(); scrollTop(); })
     .catch(function (e) {
       S.busy = false; S.error = e.message;
@@ -783,18 +848,21 @@ var DEMO = (function () {
   function ymd(d) { return d.toISOString().slice(0, 10); }
   function ms(date, hm) { return new Date(date + 'T' + hm + ':00' + tzOff).getTime(); }
   function where(date) { var w = new Date(date + 'T12:00:00Z').getUTCDay(); return (w === 2 || w === 3) ? 'connersville' : 'rushville'; }
-  function avail(loc, typeId) {
+  function avail(loc, typeId, mode) {
     var t = BOOT.types.filter(function (x) { return x.id === typeId; })[0], days = [];
+    var god = mode === 'god', friends = mode === 'friends' && typeId === FRIENDS_TYPE;
     var start = new Date(); start.setUTCHours(12, 0, 0, 0);
     for (var i = 0; i < 61; i++) {
       var d = new Date(start); d.setUTCDate(d.getUTCDate() + i);
       var date = ymd(d), w = d.getUTCDay(), md = date.slice(5), day = { date: date, reason: null, elsewhere: null, slots: [] };
-      if (w === 0 || w === 1) day.reason = 'Closed';
-      else if (md === '12-24' || md === '12-25' || md === '12-31' || md === '01-01' || md === '11-26') day.reason = 'Holiday';
-      else if (i < 1) day.reason = 'Too soon';
-      else if (where(date) !== loc) { day.reason = 'In ' + (where(date) === 'rushville' ? 'Rushville' : 'Connersville'); day.elsewhere = where(date); }
+      var offDay = (w === 0 || w === 1) && !(friends);
+      if (!god && offDay) day.reason = 'Closed';
+      else if (!god && (md === '12-24' || md === '12-25' || md === '12-31' || md === '01-01' || md === '11-26')) day.reason = 'Holiday';
+      else if (i < 1 && !god) day.reason = 'Too soon';
+      else if (!god && !(friends && (w === 0 || w === 1)) && where(date) !== loc) { day.reason = 'In ' + (where(date) === 'rushville' ? 'Rushville' : 'Connersville'); day.elsewhere = where(date); }
       else {
-        var hrs = t.needsAddress ? ['17:00', '17:30', '18:00'] : ['09:30', '10:00', '10:30', '11:00', '13:30', '14:00', '14:30', '15:00', '16:00', '18:00'];
+        var hrs = god ? ['07:00', '08:00', '09:30', '11:00', '13:30', '15:00', '17:00', '19:30', '20:00']
+          : t.needsAddress ? ['17:00', '17:30', '18:00'] : ['09:30', '10:00', '10:30', '11:00', '13:30', '14:00', '14:30', '15:00', '16:00', '18:00'];
         hrs.forEach(function (h, k) { if ((i * 7 + k * 3) % 5 !== 0) day.slots.push({ t: ms(date, h), label: fmtTime(ms(date, h)) }); });
         if (!day.slots.length) day.reason = 'Fully booked';
       }
@@ -824,7 +892,7 @@ var DEMO = (function () {
     ];
   }
   return {
-    getAvailability: function (loc, type) { return avail(loc, type); },
+    getAvailability: function (loc, type, id, tok, mode) { return avail(loc, type, mode); },
     createBooking: function (f) { return view(f); },
     getBooking: function () { seed(); return sample[0]; },
     rescheduleBooking: function (id, tok, t) { var b = Object.assign({}, S.manage.b, { start: t }); return view(b); },

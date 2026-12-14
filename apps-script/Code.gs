@@ -85,6 +85,16 @@ var CONFIG = {
       blurb: 'Invite Fr. Bobby to share a meal with your family.' }
   ],
 
+  // FRIENDS MODE — shift-, ctrl- or ⌘-click a parish or the Dinner button (or use ?mode=friends).
+  // Opens these extra weekdays for this meeting type, at its usual hours (dinner: 5–9 pm).
+  // Away days, holidays, the buffer and double-booking checks still apply.
+  FRIENDS_MODE: { type: 'dinner', weekdays: [0, 1] },   // 0 = Sunday, 1 = Monday
+
+  // GOD MODE — type the Konami code (↑ ↑ ↓ ↓ ← → ← → B A) on the page.
+  // Any meeting type, any day, any open time inside these hours. Still never double-books,
+  // still keeps the buffer, and still respects all-day Away/vacation days.
+  GOD_MODE: { hours: ['07:00', '22:00'], minNoticeHours: 2 },
+
   // Extra dates to close, e.g. '2026-12-26': 'Christmas break'
   EXTRA_CLOSED_DATES: {
   }
@@ -98,7 +108,7 @@ function doGet(e) {
   var t = HtmlService.createTemplateFromFile('Index');
   var boot = {
     page: ['manage', 'admin'].indexOf(p.page) >= 0 ? p.page : 'book',
-    id: p.id || '', token: p.t || '', key: p.key || '', loc: p.loc || '',
+    id: p.id || '', token: p.t || '', key: p.key || '', loc: p.loc || '', mode: mode_(p.mode),
     baseUrl: publicUrl_(),
     embed: p.embed === '1',
     owner: CONFIG.OWNER_NAME,
@@ -123,14 +133,14 @@ function doGet(e) {
  * ========================================================================= */
 
 /** Open days + time slots for a parish and meeting type. */
-function getAvailability(locationId, typeId, bookingId, token) {
+function getAvailability(locationId, typeId, bookingId, token, mode) {
   var loc = findLocation_(locationId), type = findType_(typeId);
   var exclude = null;
   if (bookingId) {               // rescheduling: ignore the person's own current slot
     var b = authBooking_(bookingId, token);
     exclude = b.eventId;
   }
-  return availabilityPayload_(loc, type, exclude, false);
+  return availabilityPayload_(loc, type, exclude, false, mode_(mode));
 }
 
 /** Create a booking. */
@@ -141,6 +151,7 @@ function createBooking(form) {
   var c = validateContact_(form, type);
   var start = Number(form.start);
   if (!start) throw new Error('Please choose a time.');
+  var mode = mode_(form.mode);
 
   var active = readBookings_().filter(function (b) {
     return b.status === 'Confirmed' && b.email.toLowerCase() === c.email.toLowerCase() && b.start > Date.now();
@@ -151,18 +162,18 @@ function createBooking(form) {
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
-    assertSlotOpen_(loc, type, start, null, false);
+    assertSlotOpen_(loc, type, start, null, false, mode);
     booking = {
       id: newId_(), token: newToken_(), status: 'Confirmed',
       location: loc.id, type: type.id, detail: c.detail,
       start: start, end: start + type.minutes * 60000,
       name: c.name, email: c.email, phone: c.phone, address: c.address, notes: c.notes,
-      eventId: '', seq: 0, created: new Date().toISOString(), log: ''
+      eventId: '', seq: 0, created: new Date().toISOString(), log: '', mode: mode
     };
     var ev = Calendar.Events.insert(eventResource_(booking), CONFIG.BOOKING_CALENDAR_ID, { sendUpdates: 'none' });
     booking.eventId = ev.id;
     booking.eventLink = ev.htmlLink;
-    addLog_(booking, 'Booked by ' + c.name);
+    addLog_(booking, 'Booked by ' + c.name + (mode ? ' (' + mode + ' mode)' : ''));
     insertBooking_(booking);
     clearCache_();
   } finally {
@@ -179,8 +190,9 @@ function getBooking(id, token) {
 }
 
 /** The person moves their own meeting. */
-function rescheduleBooking(id, token, newStart) {
+function rescheduleBooking(id, token, newStart, mode) {
   var b, old;
+  mode = mode_(mode);
   var lock = LockService.getScriptLock();
   lock.waitLock(25000);
   try {
@@ -188,9 +200,10 @@ function rescheduleBooking(id, token, newStart) {
     assertChangeable_(b);
     newStart = Number(newStart);
     var loc = findLocation_(b.location), type = findType_(b.type);
-    assertSlotOpen_(loc, type, newStart, b.eventId, false);
+    assertSlotOpen_(loc, type, newStart, b.eventId, false, mode);
     old = b.start;
-    moveBooking_(b, newStart, 'Moved by ' + b.name);
+    b.mode = mode;
+    moveBooking_(b, newStart, 'Moved by ' + b.name + (mode ? ' (' + mode + ' mode)' : ''));
   } finally {
     lock.releaseLock();
   }
@@ -318,7 +331,7 @@ function syncCalendarChanges() {
 /* =========================================================================
  *  AVAILABILITY ENGINE
  * ========================================================================= */
-function availabilityPayload_(loc, type, excludeEventId, isAdmin) {
+function availabilityPayload_(loc, type, excludeEventId, isAdmin, mode) {
   var now = new Date();
   var fromYmd = ymdOf_(now);
   var days = CONFIG.DAYS_AHEAD + 1;
@@ -327,9 +340,9 @@ function availabilityPayload_(loc, type, excludeEventId, isAdmin) {
   if (isAdmin) { t = clone_(type); t.minNoticeHours = 0; }
   var list = computeAvailability_({
     location: loc, type: t, massEvents: data.mass, busyEvents: data.busy,
-    nowMs: now.getTime(), fromYmd: fromYmd, days: days, excludeEventId: excludeEventId
+    nowMs: now.getTime(), fromYmd: fromYmd, days: days, excludeEventId: excludeEventId, mode: mode || ''
   });
-  return { tz: CONFIG.TIMEZONE, location: loc.id, type: type.id, days: list };
+  return { tz: CONFIG.TIMEZONE, location: loc.id, type: type.id, mode: mode || '', days: list };
 }
 
 /**
@@ -362,7 +375,10 @@ function computeAvailability_(o) {
   });
 
   var type = o.type, loc = o.location;
+  var god = o.mode === 'god';
+  var friends = o.mode === 'friends' && type.id === CONFIG.FRIENDS_MODE.type;
   var noticeH = type.minNoticeHours != null ? type.minNoticeHours : CONFIG.MIN_NOTICE_HOURS;
+  if (god) noticeH = Math.min(noticeH, CONFIG.GOD_MODE.minNoticeHours);
   var earliest = o.nowMs + noticeH * 3600000;
   var dur = type.minutes * 60000, buf = CONFIG.BUFFER_MINUTES * 60000, step = CONFIG.SLOT_STEP_MINUTES * 60000;
   var out = [];
@@ -374,17 +390,20 @@ function computeAvailability_(o) {
     var places = massPlaces[ymd] || {};
     var holiday = holidayName_(ymd);
 
-    if (CONFIG.CLOSED_WEEKDAYS.indexOf(wd) >= 0) day.reason = 'Closed';
-    else if (holiday) day.reason = holiday;
-    else if (blockedDays[ymd]) day.reason = 'Away';
-    else if (CONFIG.REQUIRE_MASS_AT_LOCATION && !places[loc.id]) {
+    // Friends mode opens extra weekdays (Sun/Mon) for dinner at either parish (no Mass-location check).
+    var friendsDay = friends && CONFIG.FRIENDS_MODE.weekdays.indexOf(wd) >= 0;
+
+    if (!god && !friendsDay && CONFIG.CLOSED_WEEKDAYS.indexOf(wd) >= 0) day.reason = 'Closed';
+    else if (!god && holiday) day.reason = holiday;
+    else if (blockedDays[ymd]) day.reason = 'Away';       // all-day Away/vacation blocks every mode
+    else if (!god && !friendsDay && CONFIG.REQUIRE_MASS_AT_LOCATION && !places[loc.id]) {
       var other = Object.keys(places)[0] || null;
       day.elsewhere = other;
       day.reason = other ? 'In ' + findLocation_(other).name : 'Not available';
     }
 
     if (!day.reason) {
-      var hours = type.hours || CONFIG.HOURS[wd];
+      var hours = god ? CONFIG.GOD_MODE.hours : (type.hours || CONFIG.HOURS[wd]);
       if (!hours) day.reason = 'Closed';
       else {
         var ws = zoned_(ymd, hours[0]).getTime(), we = zoned_(ymd, hours[1]).getTime();
@@ -460,7 +479,7 @@ function thanksgiving_(y) {
   return y + '-11-' + pad_(1 + ((4 - w + 7) % 7) + 21);
 }
 
-function assertSlotOpen_(loc, type, start, excludeEventId, isAdmin) {
+function assertSlotOpen_(loc, type, start, excludeEventId, isAdmin, mode) {
   var t = type;
   if (isAdmin) { t = clone_(type); t.minNoticeHours = 0; }
   var ymd = ymdOf_(new Date(start));
@@ -469,7 +488,7 @@ function assertSlotOpen_(loc, type, start, excludeEventId, isAdmin) {
   var data = loadCalendarWindow_(ymd, 1, true);
   var day = computeAvailability_({
     location: loc, type: t, massEvents: data.mass, busyEvents: data.busy,
-    nowMs: Date.now(), fromYmd: ymd, days: 1, excludeEventId: excludeEventId
+    nowMs: Date.now(), fromYmd: ymd, days: 1, excludeEventId: excludeEventId, mode: mode || ''
   })[0];
   var ok = day.slots.some(function (s) { return s.t === start; });
   if (!ok) throw new Error('That time was just taken or is no longer available. Please pick another time.');
@@ -722,10 +741,11 @@ function emailAdmin_(kind, b, extra) {
   var label = typeLabel_(b), subject, intro, accent = '#1D3A6E';
   if (kind === 'created') {
     subject = 'New meeting: ' + label + ' — ' + b.name + ' (' + shortWhen_(b) + ')';
-    intro = '<b>' + esc_(b.name) + '</b> booked a meeting with you.';
+    intro = '<b>' + esc_(b.name) + '</b> booked a meeting with you' +
+            (b.mode === 'friends' ? ' using <b>friends mode</b>' : b.mode === 'god' ? ' using <b>god mode</b> (Konami code)' : '') + '.';
   } else if (kind === 'moved') {
     subject = 'Moved: ' + b.name + ' — now ' + shortWhen_(b);
-    intro = '<b>' + esc_(b.name) + '</b> moved their meeting' +
+    intro = '<b>' + esc_(b.name) + '</b> moved their meeting' + (b.mode ? ' (' + b.mode + ' mode)' : '') +
             (extra.oldStart ? ' from ' + esc_(fmt_(new Date(extra.oldStart), "EEE, MMM d 'at' h:mm a")) : '') + '.';
   } else if (kind === 'cancelled') {
     subject = 'Cancelled: ' + b.name + ' — ' + shortWhen_(b);
@@ -847,6 +867,9 @@ function validateContact_(f, type) {
   if (!type.options) detail = '';
   return { name: name, email: email, phone: phone, address: type.needsAddress ? address.slice(0, 300) : '', notes: notes, detail: detail };
 }
+
+/** Only 'friends' or 'god' are recognized; anything else means the normal rules. */
+function mode_(m) { m = String(m || '').toLowerCase(); return (m === 'friends' || m === 'god') ? m : ''; }
 
 function findLocation_(id) {
   var l = CONFIG.LOCATIONS.filter(function (x) { return x.id === id; })[0];
