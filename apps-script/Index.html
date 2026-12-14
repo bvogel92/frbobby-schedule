@@ -195,6 +195,14 @@ a{color:var(--link)}
 .modebar .linkish{color:inherit;font-size:14px;margin-left:10px}
 .tag{display:inline-block;margin-left:8px;font-size:13px;font-weight:500;border-radius:999px;padding:1px 10px;background:var(--green-soft);color:var(--green);vertical-align:2px}
 .window,.type{-webkit-user-select:none;user-select:none}
+.toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;z-index:50;
+  display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:12px 22px;border-radius:999px;
+  font-size:16px;box-shadow:0 8px 28px rgba(19,38,74,.28);pointer-events:none;transition:opacity .25s,transform .25s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.friends{background:var(--green);color:#fff}
+.toast.god{background:var(--ink);color:var(--gilt-bright);border:1px solid var(--gilt)}
+.toast b{font-family:var(--display);font-weight:400;letter-spacing:.05em}
+@media (prefers-reduced-motion:reduce){.toast{transition:opacity .2s;transform:translate(-50%,0)}}
 @media (prefers-reduced-motion:no-preference){
   .modebar{animation:dropin .35s ease-out both}
   @keyframes dropin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
@@ -233,7 +241,8 @@ html.embedded,html.embedded body{overflow:hidden}
 <body>
 <script type="application/json" id="boot"><?!= boot ?></script>
 <div id="demo"></div>
-<div id="modebar" aria-live="polite"></div>
+<div id="modebar"></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
 <header class="bar"><div class="wrap">
   <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M14 3h4v8h8v4h-8v14h-4V15H6v-4h8z"/></svg>
   <a class="who" href="#" id="homeLink">Fr. Bobby Vogel</a>
@@ -375,9 +384,25 @@ function renderModebar() {
   if (el.dataset.mode === want) return;          // redraw only when the mode changes (keeps the animation from replaying)
   el.dataset.mode = want;
   if (!want) { el.innerHTML = ''; return; }
+  showModeToast(want);
   el.innerHTML = want === 'god'
     ? '<div class="modebar god"><b>✠ God mode</b>Any day, any open time. Still no double-booking.<button class="linkish" data-act="modeOff">Turn off</button></div>'
     : '<div class="modebar friends"><b>Friends mode</b>Sunday &amp; Monday evenings are open for dinner.<button class="linkish" data-act="modeOff">Turn off</button></div>';
+}
+/* "You're in friends/god mode" toast. Embedded on the website, the frame is as tall as the whole
+   scheduler, so a fixed toast could land off-screen; the website shows it instead. */
+var toastTimer = null;
+function showModeToast(mode) {
+  var text = mode === 'god' ? '✠ You’re in god mode' : 'You’re in friends mode';
+  if (EMBED) { tellParent({ frbobbyToast: text, frbobbyToastMode: mode }); return; }
+  var el = $('#toast');
+  if (!el) return;
+  el.className = 'toast ' + mode;
+  el.innerHTML = '<b>' + esc(text) + '</b>';
+  void el.offsetWidth;                       // restart the slide-in if it's already showing
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3200);
 }
 function isModClick(ev) { return !!(ev && (ev.shiftKey || ev.ctrlKey || ev.metaKey)); }
 

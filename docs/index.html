@@ -43,6 +43,14 @@ a{color:var(--primary)}
 .waiting.is-slow .slow{display:block}
 .loaded .waiting{display:none}
 @media (max-width:760px){.bar .sub{display:none}}
+/* "You're in friends/god mode" toast, shown here on behalf of the scheduler frame. */
+.toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;z-index:50;
+  max-width:calc(100vw - 32px);padding:12px 22px;border-radius:999px;font-family:var(--display);font-size:16px;letter-spacing:.05em;
+  box-shadow:0 8px 28px rgba(19,38,74,.28);pointer-events:none;transition:opacity .25s,transform .25s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.friends{background:#2F6B4F;color:#fff}
+.toast.god{background:var(--ink);color:var(--gilt-bright);border:1px solid var(--gilt)}
+@media (prefers-reduced-motion:reduce){.toast{transition:opacity .2s;transform:translate(-50%,0)}}
 </style>
 </head>
 <body>
@@ -58,6 +66,7 @@ a{color:var(--primary)}
     <p>Opening Fr. Bobby’s calendar…</p>
     <p class="slow">This is taking longer than usual. <a id="direct" href="#">Open the scheduler directly</a>.</p>
   </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <noscript><p class="wrap">This page needs JavaScript. <a href="https://script.google.com/macros/s/AKfycbz10JqKE_r1G2StOqxBwUwocyOTVB_4VLEcHpnXM8UxcLWVudEAFPSttSLBALGRkH25Rw/exec">Open the scheduler directly</a>.</p></noscript>
 </main>
 
@@ -100,7 +109,18 @@ a{color:var(--primary)}
     // Jump (not smooth-scroll) back to the top on each new step: a smooth scroll running while
     // the frame changes height can freeze scrolling on iPhone Safari.
     if (d.frbobbyScroll && window.scrollY > 0) window.scrollTo(0, 0);
+    if (typeof d.frbobbyToast === 'string') showToast(d.frbobbyToast.slice(0, 60), d.frbobbyToastMode === 'god' ? 'god' : 'friends');
   });
+
+  var toast = document.getElementById('toast'), toastTimer = null;
+  function showToast(text, mode) {
+    toast.className = 'toast ' + mode;
+    toast.textContent = text;            // text only, never HTML
+    void toast.offsetWidth;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 3200);
+  }
 
   // Konami code typed while this outer page has focus: reopen the scheduler in god mode.
   // (When the scheduler itself has focus, it listens for the code on its own.)
