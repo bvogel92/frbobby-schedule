@@ -45,7 +45,7 @@ a{color:var(--primary)}
 @media (max-width:760px){.bar .sub{display:none}}
 /* "You're in friends/god mode" toast, shown here on behalf of the scheduler frame. */
 .toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;z-index:50;
-  max-width:calc(100vw - 32px);padding:12px 22px;border-radius:999px;font-family:var(--display);font-size:16px;letter-spacing:.05em;
+  width:max-content;max-width:calc(100vw - 32px);white-space:nowrap;padding:12px 22px;border-radius:999px;font-family:var(--display);font-size:16px;letter-spacing:.05em;
   box-shadow:0 8px 28px rgba(19,38,74,.28);pointer-events:none;transition:opacity .25s,transform .25s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.friends{background:#2F6B4F;color:#fff}

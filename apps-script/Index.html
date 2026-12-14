@@ -196,13 +196,21 @@ a{color:var(--link)}
 .tag{display:inline-block;margin-left:8px;font-size:13px;font-weight:500;border-radius:999px;padding:1px 10px;background:var(--green-soft);color:var(--green);vertical-align:2px}
 .window,.type{-webkit-user-select:none;user-select:none}
 .toast{position:fixed;left:50%;bottom:max(24px,env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;z-index:50;
-  display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);padding:12px 22px;border-radius:999px;
+  display:flex;align-items:center;gap:10px;width:max-content;max-width:calc(100vw - 32px);white-space:nowrap;padding:12px 22px;border-radius:999px;
   font-size:16px;box-shadow:0 8px 28px rgba(19,38,74,.28);pointer-events:none;transition:opacity .25s,transform .25s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .toast.friends{background:var(--green);color:#fff}
 .toast.god{background:var(--ink);color:var(--gilt-bright);border:1px solid var(--gilt)}
 .toast b{font-family:var(--display);font-weight:400;letter-spacing:.05em}
 @media (prefers-reduced-motion:reduce){.toast{transition:opacity .2s;transform:translate(-50%,0)}}
+.modebar .short{display:none}
+@media (max-width:760px){
+  .modebar{font-size:14px;padding:7px 12px}
+  .modebar .long{display:none}
+  .modebar .short{display:inline}
+  .modebar .linkish{font-size:13px;margin-left:8px}
+  .toast{font-size:15px;padding:11px 20px}
+}
 @media (prefers-reduced-motion:no-preference){
   .modebar{animation:dropin .35s ease-out both}
   @keyframes dropin{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
@@ -386,8 +394,8 @@ function renderModebar() {
   if (!want) { el.innerHTML = ''; return; }
   showModeToast(want);
   el.innerHTML = want === 'god'
-    ? '<div class="modebar god"><b>✠ God mode</b>Any day, any open time. Still no double-booking.<button class="linkish" data-act="modeOff">Turn off</button></div>'
-    : '<div class="modebar friends"><b>Friends mode</b>Sunday &amp; Monday evenings are open for dinner.<button class="linkish" data-act="modeOff">Turn off</button></div>';
+    ? '<div class="modebar god"><b>✠ God mode</b><span class="long">Any day, any open time. Still no double-booking.</span><span class="short">Any open time</span><button class="linkish" data-act="modeOff">Turn off</button></div>'
+    : '<div class="modebar friends"><b>Friends mode</b><span class="long">Sunday &amp; Monday evenings are open for dinner.</span><span class="short">Sun &amp; Mon dinners</span><button class="linkish" data-act="modeOff">Turn off</button></div>';
 }
 /* "You're in friends/god mode" toast. Embedded on the website, the frame is as tall as the whole
    scheduler, so a fixed toast could land off-screen; the website shows it instead. */
