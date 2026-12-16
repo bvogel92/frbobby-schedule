@@ -80,13 +80,18 @@ var CONFIG = {
       blurb: 'Curious about becoming Catholic, or finishing your sacraments as an adult? Start here.' },
     { id: 'funeral', name: 'Funeral Planning', short: 'Funeral Planning', minutes: 60, icon: 'candle', minNoticeHours: 4,
       blurb: 'Plan the Funeral Mass for someone you love. If a death has just occurred, please also call the parish office.' },
-    { id: 'dinner', name: 'Dinner or Social Visit', short: 'Dinner', minutes: 120, icon: 'table', needsAddress: true,
+    // id stays 'dinner' so meetings already booked keep working.
+    { id: 'dinner', name: 'Meal or Social Visit', short: 'Meal', minutes: 120, icon: 'table', needsAddress: true,
       hours: ['17:00', '21:00'],
-      blurb: 'Invite Fr. Bobby to share a meal with your family.' }
+      options: ['Lunch', 'Supper'],
+      // Per-option overrides of minutes / hours. Supper uses the type's own (2 hours, 5–9 pm).
+      // Lunch: one hour that fits inside 11:30–1:00, so it starts at 11:30 or 12:00.
+      variants: { Lunch: { minutes: 60, hours: ['11:30', '13:00'] } },
+      blurb: 'Invite Fr. Bobby to share lunch or supper with your family.' }
   ],
 
-  // FRIENDS MODE — shift-, ctrl- or ⌘-click a parish or the Dinner button (or use ?mode=friends).
-  // Opens these extra weekdays for this meeting type, at its usual hours (dinner: 5–9 pm).
+  // FRIENDS MODE — shift-, ctrl- or ⌘-click a parish or the Lunch/Supper button (or use ?mode=friends).
+  // Opens these extra weekdays for this meeting type, at its usual hours (lunch 11:30–1, supper 5–9 pm).
   // Away days, holidays, the buffer and double-booking checks still apply.
   FRIENDS_MODE: { type: 'dinner', weekdays: [0, 1] },   // 0 = Sunday, 1 = Monday
 
@@ -118,7 +123,9 @@ function doGet(e) {
     }),
     types: CONFIG.TYPES.map(function (x) {
       return { id: x.id, name: x.name, minutes: x.minutes, icon: x.icon, blurb: x.blurb,
-               options: x.options || null, needsAddress: !!x.needsAddress };
+               options: x.options || null, needsAddress: !!x.needsAddress,
+               optionMinutes: x.variants ? (x.options || []).reduce(function (m, o) {
+                 m[o] = typeFor_(x.id, o).minutes; return m; }, {}) : null };
     })
   };
   t.boot = JSON.stringify(boot).replace(/</g, '\\u003c');
@@ -133,12 +140,13 @@ function doGet(e) {
  * ========================================================================= */
 
 /** Open days + time slots for a parish and meeting type. */
-function getAvailability(locationId, typeId, bookingId, token, mode) {
-  var loc = findLocation_(locationId), type = findType_(typeId);
+function getAvailability(locationId, typeId, bookingId, token, mode, detail) {
+  var loc = findLocation_(locationId), type = typeFor_(typeId, detail);
   var exclude = null;
   if (bookingId) {               // rescheduling: ignore the person's own current slot
     var b = authBooking_(bookingId, token);
     exclude = b.eventId;
+    type = typeFor_(b.type, b.detail);
   }
   return availabilityPayload_(loc, type, exclude, false, mode_(mode));
 }
@@ -149,6 +157,7 @@ function createBooking(form) {
   if (form.website) throw new Error('Something went wrong. Please try again.'); // bot honeypot
   var loc = findLocation_(form.location), type = findType_(form.type);
   var c = validateContact_(form, type);
+  type = typeFor_(type.id, c.detail);
   var start = Number(form.start);
   if (!start) throw new Error('Please choose a time.');
   var mode = mode_(form.mode);
@@ -199,7 +208,7 @@ function rescheduleBooking(id, token, newStart, mode) {
     b = authBooking_(id, token);
     assertChangeable_(b);
     newStart = Number(newStart);
-    var loc = findLocation_(b.location), type = findType_(b.type);
+    var loc = findLocation_(b.location), type = typeFor_(b.type, b.detail);
     assertSlotOpen_(loc, type, newStart, b.eventId, false, mode);
     old = b.start;
     b.mode = mode;
@@ -248,7 +257,7 @@ function adminAvailability(key, id) {
   checkAdmin_(key);
   var b = findBooking_(id);
   if (!b) throw new Error('Meeting not found.');
-  return availabilityPayload_(findLocation_(b.location), findType_(b.type), b.eventId, true);
+  return availabilityPayload_(findLocation_(b.location), typeFor_(b.type, b.detail), b.eventId, true);
 }
 
 /** Move a meeting. force = true skips the availability check (manual override). */
@@ -265,7 +274,7 @@ function adminReschedule(key, id, newStart, message, force) {
     }
     newStart = Number(newStart);
     if (!newStart) throw new Error('Choose a new time.');
-    if (!force) assertSlotOpen_(findLocation_(b.location), findType_(b.type), newStart, b.eventId, true);
+    if (!force) assertSlotOpen_(findLocation_(b.location), typeFor_(b.type, b.detail), newStart, b.eventId, true);
     old = b.start;
     moveBooking_(b, newStart, 'Moved by ' + CONFIG.OWNER_NAME + (message ? ': ' + message : ''));
   } finally {
@@ -390,7 +399,7 @@ function computeAvailability_(o) {
     var places = massPlaces[ymd] || {};
     var holiday = holidayName_(ymd);
 
-    // Friends mode opens extra weekdays (Sun/Mon) for dinner at either parish (no Mass-location check).
+    // Friends mode opens extra weekdays (Sun/Mon) for meals at either parish (no Mass-location check).
     var friendsDay = friends && CONFIG.FRIENDS_MODE.weekdays.indexOf(wd) >= 0;
 
     if (!god && !friendsDay && CONFIG.CLOSED_WEEKDAYS.indexOf(wd) >= 0) day.reason = 'Closed';
@@ -576,7 +585,7 @@ function eventResource_(b) {
 }
 
 function moveBooking_(b, newStart, logText) {
-  var type = findType_(b.type);
+  var type = typeFor_(b.type, b.detail);
   b.start = newStart;
   b.end = newStart + type.minutes * 60000;
   b.seq = (b.seq || 0) + 1;
@@ -833,10 +842,10 @@ function gcalLink_(b) {
  *  HELPERS
  * ========================================================================= */
 function view_(b, forPerson) {
-  var loc = findLocation_(b.location), type = findType_(b.type);
+  var loc = findLocation_(b.location), type = typeFor_(b.type, b.detail);
   var v = {
     id: b.id, status: b.status, location: loc.id, locationName: loc.name, parish: loc.parish, parishAddress: loc.address,
-    type: type.id, typeName: typeLabel_(b), minutes: type.minutes, start: b.start, end: b.end,
+    type: type.id, detail: b.detail || '', typeName: typeLabel_(b), minutes: type.minutes, start: b.start, end: b.end,
     dateLabel: fmt_(new Date(b.start), 'EEEE, MMMM d, yyyy'),
     timeLabel: fmt_(new Date(b.start), 'h:mm a') + ' – ' + fmt_(new Date(b.end), 'h:mm a'),
     name: b.name, address: b.address, notes: b.notes, past: b.end < Date.now(),
@@ -862,7 +871,7 @@ function validateContact_(f, type) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw new Error('Please enter a valid email address.');
   var digits = phone.replace(/\D/g, '');
   if (digits.length < 10 || digits.length > 15) throw new Error('Please enter a phone number with area code.');
-  if (type.needsAddress && address.length < 6) throw new Error('Please enter the address where dinner will be.');
+  if (type.needsAddress && address.length < 6) throw new Error('Please enter the address where the meal will be.');
   if (type.options && type.options.indexOf(detail) < 0) throw new Error('Please choose ' + type.options.join(' or ') + '.');
   if (!type.options) detail = '';
   return { name: name, email: email, phone: phone, address: type.needsAddress ? address.slice(0, 300) : '', notes: notes, detail: detail };
@@ -879,6 +888,14 @@ function findLocation_(id) {
 function findType_(id) {
   var t = CONFIG.TYPES.filter(function (x) { return x.id === id; })[0];
   if (!t) throw new Error('Please choose a kind of meeting.');
+  return t;
+}
+/** The meeting type with any per-option overrides (e.g. Lunch is shorter, at midday) applied. */
+function typeFor_(id, detail) {
+  var t = findType_(id), v = t.variants && t.variants[detail];
+  if (!v) return t;
+  t = clone_(t);
+  for (var k in v) t[k] = v[k];
   return t;
 }
 function typeLabel_(b) {

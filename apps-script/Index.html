@@ -300,6 +300,15 @@ function hourOf(ms) { return Number(new Date(ms).toLocaleString('en-US', { timeZ
 function locById(id) { return BOOT.locations.filter(function (l) { return l.id === id; })[0]; }
 function typeById(id) { return BOOT.types.filter(function (t) { return t.id === id; })[0]; }
 function durLabel(m) { return m >= 60 ? (m / 60) + (m === 60 ? ' hour' : ' hours') : m + ' minutes'; }
+/* Minutes for a type, or for one of its options when they differ (Lunch 1 hour, Supper 2). */
+function minsFor(t, detail) { return (t.optionMinutes && t.optionMinutes[detail]) || t.minutes; }
+/* Card label: "1–2 hours" when the options differ in length. */
+function durRange(t) {
+  if (!t.optionMinutes) return durLabel(t.minutes);
+  var m = Object.keys(t.optionMinutes).map(function (k) { return t.optionMinutes[k]; }).sort(function (a, b) { return a - b; });
+  if (m[0] === m[m.length - 1]) return durLabel(m[0]);
+  return m[0] >= 60 && m[m.length - 1] >= 60 ? (m[0] / 60) + '–' + durLabel(m[m.length - 1]) : durLabel(m[0]) + ' – ' + durLabel(m[m.length - 1]);
+}
 
 var ICONS = {
   rings: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="18" r="7"/><circle cx="20" cy="18" r="7"/><path d="M10 7l2-3 2 3-2 2z"/></svg>',
@@ -395,7 +404,7 @@ function renderModebar() {
   showModeToast(want);
   el.innerHTML = want === 'god'
     ? '<div class="modebar god"><b>✠ God mode</b><span class="long">Any day, any open time. Still no double-booking.</span><span class="short">Any open time</span><button class="linkish" data-act="modeOff">Turn off</button></div>'
-    : '<div class="modebar friends"><b>Friends mode</b><span class="long">Sunday &amp; Monday evenings are open for dinner.</span><span class="short">Sun &amp; Mon dinners</span><button class="linkish" data-act="modeOff">Turn off</button></div>';
+    : '<div class="modebar friends"><b>Friends mode</b><span class="long">Sunday &amp; Monday are open for lunch and supper.</span><span class="short">Sun &amp; Mon meals</span><button class="linkish" data-act="modeOff">Turn off</button></div>';
 }
 /* "You're in friends/god mode" toast. Embedded on the website, the frame is as tall as the whole
    scheduler, so a fixed toast could land off-screen; the website shows it instead. */
@@ -481,7 +490,7 @@ function stepLabel(step) {
 function renderTypes() {
   var loc = locById(S.loc);
   var items = BOOT.types.map(function (t) {
-    var right = '<span class="dur">' + durLabel(t.minutes) + '</span>';
+    var right = '<span class="dur">' + durRange(t) + '</span>';
     var tag = (S.mode === 'friends' && t.id === FRIENDS_TYPE) ? '<span class="tag">Sun &amp; Mon open</span>' : '';
     var text = '<span><span class="tt">' + esc(t.name) + tag + '</span><span class="tb">' + esc(t.blurb) + '</span>';
     if (t.options) {
@@ -499,7 +508,7 @@ function renderTypes() {
 function renderTime() {
   var t = typeById(S.type), loc = locById(S.loc);
   return '<section class="panel"><h2 class="title">Pick a day and time</h2>' +
-    '<p class="sublead">' + esc(t.name) + (S.detail ? ' · ' + esc(S.detail) : '') + ' · ' + durLabel(t.minutes) + ' · ' + esc(loc.name) + '. Times are Eastern.</p>' +
+    '<p class="sublead">' + esc(t.name) + (S.detail ? ' · ' + esc(S.detail) : '') + ' · ' + durLabel(minsFor(t, S.detail)) + ' · ' + esc(loc.name) + '. Times are Eastern.</p>' +
     (S.error ? '<div class="alert err" role="alert">' + esc(S.error) + '</div>' : '') +
     renderPicker({ avail: S.avail, loc: S.loc, date: S.date, month: S.month, slot: S.slot, ns: 'book' }) + '</section>';
 }
@@ -571,7 +580,7 @@ function renderDetails() {
     field('name', 'Full name', 'text', f.name, 'autocomplete="name" required data-autofocus') +
     field('email', 'Email', 'email', f.email, 'autocomplete="email" required') +
     field('phone', 'Phone', 'tel', f.phone, 'autocomplete="tel" required') +
-    (t.needsAddress ? field('address', 'Address for dinner', 'text', f.address, 'autocomplete="street-address" required', 'Where Fr. Bobby should come') : '') +
+    (t.needsAddress ? field('address', 'Address for the meal', 'text', f.address, 'autocomplete="street-address" required', 'Where Fr. Bobby should come') : '') +
     '<label class="field"><span>Anything Fr. Bobby should know? <small>(optional)</small></span><textarea name="notes" maxlength="1000">' + esc(f.notes) + '</textarea></label>' +
     '<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">' +
     '<button class="btn" type="submit"' + (S.busy ? ' disabled' : '') + '>' + (S.busy ? 'Booking…' : 'Confirm meeting') + '</button>' +
@@ -585,7 +594,7 @@ function renderSummary() {
   var t = typeById(S.type), l = locById(S.loc);
   return '<aside class="summary"><h3>Your meeting</h3><dl class="kv">' +
     '<dt>What</dt><dd>' + esc(t.name) + (S.detail ? ': ' + esc(S.detail) : '') + '</dd>' +
-    '<dt>When</dt><dd>' + esc(fmtWhen(S.slot)) + '<br>' + fmtTime(S.slot) + ' – ' + fmtTime(S.slot + t.minutes * 60000) + '</dd>' +
+    '<dt>When</dt><dd>' + esc(fmtWhen(S.slot)) + '<br>' + fmtTime(S.slot) + ' – ' + fmtTime(S.slot + minsFor(t, S.detail) * 60000) + '</dd>' +
     '<dt>Where</dt><dd>' + (t.needsAddress ? 'Your home (' + esc(l.name) + ' area)' : esc(l.parish) + '<br><small>' + esc(l.address) + '</small>') + '</dd>' +
     '</dl><p style="margin:14px 0 0"><button class="linkish" data-act="goStep" data-step="time">Change time</button></p></aside>';
 }
@@ -685,11 +694,11 @@ function renderAdminDrawer(b) {
    Actions
    ====================================================================== */
 function loadAvail(loc, type) {
-  var key = loc + '|' + type + '|' + S.mode;
+  var key = loc + '|' + type + '|' + S.detail + '|' + S.mode;
   if (S.availKey === key && S.avail) return;
   S.avail = null; S.availKey = key; S.date = null; S.slot = null; S.month = null;
   render();
-  api('getAvailability', loc, type, null, null, S.mode).then(function (res) {
+  api('getAvailability', loc, type, null, null, S.mode, S.detail).then(function (res) {
     if (S.availKey !== key) return;
     var want = S._want; S._want = null;
     var hit = want && res.days.filter(function (d) { return d.date === want && d.slots.length; })[0];
@@ -732,7 +741,7 @@ var ACT = {
 
   mReschedule: function () {
     var M = S.manage; M.mode = 'reschedule'; M.avail = null; M.date = null; M.slot = null; M.month = null; S.error = ''; render();
-    api('getAvailability', M.b.location, M.b.type, M.b.id, BOOT.token, S.mode).then(function (res) { M.avail = res; M.date = firstOpen(res.days); render(); })
+    api('getAvailability', M.b.location, M.b.type, M.b.id, BOOT.token, S.mode, M.b.detail).then(function (res) { M.avail = res; M.date = firstOpen(res.days); render(); })
       .catch(function (e) { S.error = e.message; M.mode = 'view'; render(); });
   },
   mDate: function (el) { S.manage.date = el.dataset.date; S.manage.slot = null; render(); },
@@ -822,7 +831,7 @@ document.addEventListener('submit', function (ev) {
   var f = { name: fd.get('name').trim(), email: fd.get('email').trim(), phone: fd.get('phone').trim(), address: (fd.get('address') || '').trim(), notes: fd.get('notes').trim() };
   S.form = f;
   var err = !f.name ? 'Please enter your full name.' : !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(f.email) ? 'Please enter a valid email address.'
-    : f.phone.replace(/\D/g, '').length < 10 ? 'Please enter a phone number with area code.' : (t.needsAddress && f.address.length < 6) ? 'Please enter the address where dinner will be.' : '';
+    : f.phone.replace(/\D/g, '').length < 10 ? 'Please enter a phone number with area code.' : (t.needsAddress && f.address.length < 6) ? 'Please enter the address where the meal will be.' : '';
   if (err) { S.error = err; render(); return; }
   S.busy = true; S.error = ''; render();
   api('createBooking', Object.assign({ location: S.loc, type: S.type, detail: S.detail, start: S.slot, website: fd.get('website'), mode: S.mode }, f))
@@ -872,7 +881,7 @@ function demoBoot() {
       { id: 'sacramental', name: 'Sacramental Preparation', minutes: 45, icon: 'shell', options: ['Baptism', 'Confirmation'], blurb: 'Plan a Baptism for your child, or talk through Confirmation.' },
       { id: 'ocia', name: 'OCIA: Joining the Church', minutes: 60, icon: 'door', blurb: 'Curious about becoming Catholic, or finishing your sacraments as an adult? Start here.' },
       { id: 'funeral', name: 'Funeral Planning', minutes: 60, icon: 'candle', blurb: 'Plan the Funeral Mass for someone you love. If a death has just occurred, please also call the parish office.' },
-      { id: 'dinner', name: 'Dinner or Social Visit', minutes: 120, icon: 'table', needsAddress: true, blurb: 'Invite Fr. Bobby to share a meal with your family.' }
+      { id: 'dinner', name: 'Meal or Social Visit', minutes: 120, icon: 'table', needsAddress: true, options: ['Lunch', 'Supper'], optionMinutes: { Lunch: 60, Supper: 120 }, blurb: 'Invite Fr. Bobby to share lunch or supper with your family.' }
     ]
   };
 }
@@ -881,7 +890,7 @@ var DEMO = (function () {
   function ymd(d) { return d.toISOString().slice(0, 10); }
   function ms(date, hm) { return new Date(date + 'T' + hm + ':00' + tzOff).getTime(); }
   function where(date) { var w = new Date(date + 'T12:00:00Z').getUTCDay(); return (w === 2 || w === 3) ? 'connersville' : 'rushville'; }
-  function avail(loc, typeId, mode) {
+  function avail(loc, typeId, mode, detail) {
     var t = BOOT.types.filter(function (x) { return x.id === typeId; })[0], days = [];
     var god = mode === 'god', friends = mode === 'friends' && typeId === FRIENDS_TYPE;
     var start = new Date(); start.setUTCHours(12, 0, 0, 0);
@@ -895,7 +904,7 @@ var DEMO = (function () {
       else if (!god && !(friends && (w === 0 || w === 1)) && where(date) !== loc) { day.reason = 'In ' + (where(date) === 'rushville' ? 'Rushville' : 'Connersville'); day.elsewhere = where(date); }
       else {
         var hrs = god ? ['07:00', '08:00', '09:30', '11:00', '13:30', '15:00', '17:00', '19:30', '20:00']
-          : t.needsAddress ? ['17:00', '17:30', '18:00'] : ['09:30', '10:00', '10:30', '11:00', '13:30', '14:00', '14:30', '15:00', '16:00', '18:00'];
+          : t.needsAddress ? (detail === 'Lunch' ? ['11:30', '12:00'] : ['17:00', '17:30', '18:00']) : ['09:30', '10:00', '10:30', '11:00', '13:30', '14:00', '14:30', '15:00', '16:00', '18:00'];
         hrs.forEach(function (h, k) { if ((i * 7 + k * 3) % 5 !== 0) day.slots.push({ t: ms(date, h), label: fmtTime(ms(date, h)) }); });
         if (!day.slots.length) day.reason = 'Fully booked';
       }
@@ -905,9 +914,9 @@ var DEMO = (function () {
   }
   function view(o) {
     var t = BOOT.types.filter(function (x) { return x.id === o.type; })[0], l = BOOT.locations.filter(function (x) { return x.id === o.location; })[0];
-    var end = o.start + t.minutes * 60000;
+    var mins = minsFor(t, o.detail), end = o.start + mins * 60000;
     return { id: o.id || 'FB-7KQ3MX', status: o.status || 'Confirmed', location: l.id, locationName: l.name, parish: l.parish, parishAddress: l.address,
-      type: t.id, typeName: t.name + (o.detail ? ': ' + o.detail : ''), minutes: t.minutes, start: o.start, end: end,
+      type: t.id, detail: o.detail || '', typeName: t.name + (o.detail ? ': ' + o.detail : ''), minutes: mins, start: o.start, end: end,
       dateLabel: new Date(o.start).toLocaleDateString('en-US', { timeZone: TZ, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
       timeLabel: fmtTime(o.start) + ' – ' + fmtTime(end), name: o.name, email: o.email, phone: o.phone || '(765) 555-0142', address: o.address || '', notes: o.notes || '',
       past: false, gcal: 'https://calendar.google.com/calendar/render?action=TEMPLATE', manageUrl: '#manage' };
@@ -921,17 +930,17 @@ var DEMO = (function () {
       view({ id: 'FB-2HM8QA', type: 'marriage', location: 'rushville', start: a[0].slots[0].t, name: 'Claire & Daniel Hoeing', email: 'claire@example.com', notes: 'Hoping for a June wedding next year.' }),
       view({ id: 'FB-9TRP4C', type: 'sacramental', detail: 'Baptism', location: 'rushville', start: a[0].slots[2].t, name: 'Maria Schutte', email: 'maria@example.com' }),
       view({ id: 'FB-K4W7NB', type: 'ocia', location: 'connersville', start: c[0].slots[1].t, name: 'James Whitaker', email: 'jwhit@example.com' }),
-      view({ id: 'FB-QX3D6E', type: 'dinner', location: 'rushville', start: avail('rushville', 'dinner').days.filter(function (d) { return d.slots.length; })[1].slots[0].t, name: 'The Meyer Family', email: 'meyers@example.com', address: '1408 N Main St, Rushville, IN' })
+      view({ id: 'FB-QX3D6E', type: 'dinner', detail: 'Supper', location: 'rushville', start: avail('rushville', 'dinner').days.filter(function (d) { return d.slots.length; })[1].slots[0].t, name: 'The Meyer Family', email: 'meyers@example.com', address: '1408 N Main St, Rushville, IN' })
     ];
   }
   return {
-    getAvailability: function (loc, type, id, tok, mode) { return avail(loc, type, mode); },
+    getAvailability: function (loc, type, id, tok, mode, detail) { return avail(loc, type, mode, detail); },
     createBooking: function (f) { return view(f); },
     getBooking: function () { seed(); return sample[0]; },
     rescheduleBooking: function (id, tok, t) { var b = Object.assign({}, S.manage.b, { start: t }); return view(b); },
     cancelBooking: function () { return Object.assign({}, S.manage.b, { status: 'Cancelled' }); },
     adminList: function () { seed(); return { sheetUrl: '#', publicUrl: location.href, upcoming: sample.filter(function (b) { return b.status !== 'Cancelled'; }), past: [], cancelled: sample.filter(function (b) { return b.status === 'Cancelled'; }) }; },
-    adminAvailability: function (k, id) { var b = sample.filter(function (x) { return x.id === id; })[0]; return avail(b.location, b.type); },
+    adminAvailability: function (k, id) { var b = sample.filter(function (x) { return x.id === id; })[0]; return avail(b.location, b.type, '', b.detail); },
     adminReschedule: function (k, id, when) {
       var b = sample.filter(function (x) { return x.id === id; })[0];
       var t = typeof when === 'string' ? new Date(when + ':00' + tzOff).getTime() : when;
