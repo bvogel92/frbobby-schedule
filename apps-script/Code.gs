@@ -93,7 +93,9 @@ var CONFIG = {
   // FRIENDS MODE — shift-, ctrl- or ⌘-click a parish or the Lunch/Supper button (or use ?mode=friends).
   // Opens these extra weekdays for this meeting type, at its usual hours (lunch 11:30–1, supper 5–9 pm).
   // Away days, holidays, the buffer and double-booking checks still apply.
-  FRIENDS_MODE: { type: 'dinner', weekdays: [0, 1] },   // 0 = Sunday, 1 = Monday
+  // dayOffWeekdays: on these days an all-day event whose whole title is "Day Off" (or "Off Day")
+  // does NOT block friends. An all-day event with any other title does, even if marked "Free".
+  FRIENDS_MODE: { type: 'dinner', weekdays: [0, 1], dayOffWeekdays: [1], dayOffTitle: /^\s*(day off|off day)\s*$/i },   // 0 = Sunday, 1 = Monday
 
   // GOD MODE — type the Konami code (↑ ↑ ↓ ↓ ← → ← → B A) on the page.
   // Any meeting type, any day, any open time inside these hours. Still never double-books,
@@ -369,13 +371,20 @@ function computeAvailability_(o) {
     (massPlaces[ymd] = massPlaces[ymd] || {})[place] = true;
   });
 
+  var type = o.type, loc = o.location;
+  var god = o.mode === 'god';
+  var friends = o.mode === 'friends' && type.id === CONFIG.FRIENDS_MODE.type;
+
   var blockedDays = {}, busy = [];
   o.busyEvents.forEach(function (ev) {
     if (ev.status === 'cancelled') return;
     if (o.excludeEventId && ev.id === o.excludeEventId) return;
     if (ev.start && ev.start.date) {                       // all-day event
-      if (isBlocking_(ev) || CONFIG.DAY_OFF_TITLE.test(ev.summary || '')) {
-        for (var d = ev.start.date; d < ev.end.date; d = addDays_(d, 1)) blockedDays[d] = true;
+      var blocks = isBlocking_(ev) || CONFIG.DAY_OFF_TITLE.test(ev.summary || '');
+      for (var d = ev.start.date; d < ev.end.date; d = addDays_(d, 1)) {
+        if (friends && CONFIG.FRIENDS_MODE.dayOffWeekdays.indexOf(weekday_(d)) >= 0) {
+          if (blocksFriendsDayOff_(ev)) blockedDays[d] = true;
+        } else if (blocks) blockedDays[d] = true;
       }
       return;
     }
@@ -383,9 +392,6 @@ function computeAvailability_(o) {
     busy.push([new Date(ev.start.dateTime).getTime(), new Date(ev.end.dateTime).getTime()]);
   });
 
-  var type = o.type, loc = o.location;
-  var god = o.mode === 'god';
-  var friends = o.mode === 'friends' && type.id === CONFIG.FRIENDS_MODE.type;
   var noticeH = type.minNoticeHours != null ? type.minNoticeHours : CONFIG.MIN_NOTICE_HOURS;
   if (god) noticeH = Math.min(noticeH, CONFIG.GOD_MODE.minNoticeHours);
   var earliest = o.nowMs + noticeH * 3600000;
@@ -404,7 +410,7 @@ function computeAvailability_(o) {
 
     if (!god && !friendsDay && CONFIG.CLOSED_WEEKDAYS.indexOf(wd) >= 0) day.reason = 'Closed';
     else if (!god && holiday) day.reason = holiday;
-    else if (blockedDays[ymd]) day.reason = 'Away';       // all-day Away/vacation blocks every mode
+    else if (blockedDays[ymd]) day.reason = 'Away';       // all-day Away/vacation blocks every mode (friends: see dayOffWeekdays)
     else if (!god && !friendsDay && CONFIG.REQUIRE_MASS_AT_LOCATION && !places[loc.id]) {
       var other = Object.keys(places)[0] || null;
       day.elsewhere = other;
@@ -439,6 +445,13 @@ function isBlocking_(ev) {
   if (ev.transparency === 'transparent') return false;      // marked "Free"
   if (ev.selfStatus === 'declined') return false;           // invitations he declined
   return true;
+}
+
+/** On a friends-mode day off (Monday), every all-day event blocks except a plain "Day Off". */
+function blocksFriendsDayOff_(ev) {
+  if (ev.eventType === 'workingLocation' || ev.eventType === 'birthday') return false;
+  if (ev.selfStatus === 'declined') return false;
+  return !CONFIG.FRIENDS_MODE.dayOffTitle.test(ev.summary || '');
 }
 
 /** Which bookable parish is this event at? */
