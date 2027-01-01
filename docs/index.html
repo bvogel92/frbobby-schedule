@@ -63,13 +63,17 @@ a{color:var(--primary)}
 .tips .god h3{color:#7D5F1C}
 .tips kbd{display:inline-block;min-width:1.75em;padding:1px 6px;margin:2px 0;text-align:center;font:500 15px/1.5 var(--body);
   border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--bg)}
-.tips .keys{margin:6px 0}
+.tips .keys{margin:8px 0;display:flex;flex-wrap:wrap;gap:5px}
+.tips .key{min-width:1.9em;padding:1px 6px;text-align:center;font:500 15px/1.6 var(--body);color:var(--ink);touch-action:manipulation;
+  border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--bg)}
+.tips .key.hit{background:var(--gilt-bright);border-color:var(--gilt)}
 .tips button{font:inherit;cursor:pointer}
 .tips .x{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:26px;line-height:1}
 .tips .on{display:none;margin-top:10px;min-height:44px;padding:8px 20px;border:0;border-radius:999px;background:#2F6B4F;color:#fff}
 .tips .touch{display:none}
 /* Phones and tablets have no Shift key, so they get a button instead. */
-@media (hover:none) and (pointer:coarse){.tips .mouse{display:none}.tips .touch{display:block}.tips .on{display:inline-block}}
+@media (hover:none) and (pointer:coarse){.tips .mouse{display:none}.tips .touch{display:block}.tips .on{display:inline-block}
+  .tips .keys{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.tips .key{min-height:44px;font-size:19px}}
 </style>
 </head>
 <body>
@@ -97,9 +101,20 @@ a{color:var(--primary)}
     </div>
     <div class="god" data-tip="god">
       <h3>The Konami code</h3>
-      <p class="touch">On a computer, type this on the keyboard:</p>
+      <p class="touch">Tap these keys in order. Or anywhere on the page, swipe the arrows and then tap twice.</p>
       <p class="mouse">Before you fill in your details, type this on your keyboard:</p>
-      <p class="keys"><kbd aria-label="Up">↑</kbd> <kbd aria-label="Up">↑</kbd> <kbd aria-label="Down">↓</kbd> <kbd aria-label="Down">↓</kbd> <kbd aria-label="Left">←</kbd> <kbd aria-label="Right">→</kbd> <kbd aria-label="Left">←</kbd> <kbd aria-label="Right">→</kbd> <kbd>B</kbd> <kbd>A</kbd></p>
+      <div class="keys" id="tipsKeys">
+        <button type="button" class="key" data-k="arrowup" aria-label="Up">↑</button>
+        <button type="button" class="key" data-k="arrowup" aria-label="Up">↑</button>
+        <button type="button" class="key" data-k="arrowdown" aria-label="Down">↓</button>
+        <button type="button" class="key" data-k="arrowdown" aria-label="Down">↓</button>
+        <button type="button" class="key" data-k="arrowleft" aria-label="Left">←</button>
+        <button type="button" class="key" data-k="arrowright" aria-label="Right">→</button>
+        <button type="button" class="key" data-k="arrowleft" aria-label="Left">←</button>
+        <button type="button" class="key" data-k="arrowright" aria-label="Right">→</button>
+        <button type="button" class="key" data-k="b">B</button>
+        <button type="button" class="key" data-k="a">A</button>
+      </div>
       <p>Any kind of visit, on any day with an open time.</p>
     </div>
   </section>
@@ -181,13 +196,39 @@ a{color:var(--primary)}
   // (When the scheduler itself has focus, it listens for the code on its own.)
   var konami = ['arrowup', 'arrowup', 'arrowdown', 'arrowdown', 'arrowleft', 'arrowright', 'arrowleft', 'arrowright', 'b', 'a'], kpos = 0;
   document.addEventListener('keydown', function (ev) {
-    var k = String(ev.key || '').toLowerCase();
-    kpos = (k === konami[kpos]) ? kpos + 1 : (k === konami[0] ? 1 : 0);
-    if (kpos === konami.length) {
-      kpos = 0;
-      setFrameMode('god');
-    }
+    if (ev.target.closest && ev.target.closest('.key') && /^(Enter| |Tab|Shift)$/.test(ev.key)) return;   // pressing a key on the card
+    press(String(ev.key || '').toLowerCase());
   });
+  var keys = document.getElementById('tipsKeys');
+  function press(k) {
+    // A third "up" in a row still counts as the first two.
+    kpos = (k === konami[kpos]) ? kpos + 1 : (k === konami[0] ? (kpos === 2 ? 2 : 1) : 0);
+    if (kpos === konami.length) { kpos = 0; setFrameMode('god'); }
+    for (var i = 0; i < keys.children.length; i++) keys.children[i].classList.toggle('hit', i < kpos);
+  }
+  keys.addEventListener('click', function (ev) { var b = ev.target.closest('.key'); if (b) press(b.dataset.k); });
+  // Phones: swipe the arrows, then tap twice for B and A (same as on bobbyvogel.com). Measured on the
+  // screen, not the page, because an up or down swipe scrolls the page along with the finger.
+  (function () {
+    var a = null, b = null;
+    function end(ev) {
+      if (!a) return;
+      var x = b.screenX - a.screenX, y = b.screenY - a.screenY, far = Math.max(Math.abs(x), Math.abs(y));
+      a = null;
+      if (ev.type === 'touchcancel' ? far >= 8 : far > 30) {
+        press(Math.abs(x) > Math.abs(y) ? (x < 0 ? 'arrowleft' : 'arrowright') : (y < 0 ? 'arrowup' : 'arrowdown'));
+      } else if (ev.type === 'touchend' && far < 12) {
+        if (kpos >= 8) { ev.preventDefault(); press(konami[kpos]); }   // the two taps don't press what is under them
+        else kpos = 0;
+      }
+    }
+    document.addEventListener('touchstart', function (ev) {
+      a = b = ev.touches.length === 1 && !ev.target.closest('.tips') ? ev.touches[0] : null;
+    }, { passive: true });
+    document.addEventListener('touchmove', function (ev) { if (a) b = ev.touches[0]; }, { passive: true });
+    document.addEventListener('touchend', function (ev) { if (a) b = ev.changedTouches[0]; end(ev); }, { passive: false });
+    document.addEventListener('touchcancel', end);   // some phones cancel the touch once the page scrolls
+  })();
 
   if (tipsFor !== null) {
     tips.hidden = false;

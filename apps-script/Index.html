@@ -816,10 +816,35 @@ document.addEventListener('contextmenu', function (ev) {
   document.addEventListener('keydown', function (ev) {
     var tg = ev.target && ev.target.tagName;
     if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return;
-    var k = String(ev.key || '').toLowerCase();
-    pos = (k === seq[pos]) ? pos + 1 : (k === seq[0] ? 1 : 0);
-    if (pos === seq.length) { pos = 0; setMode('god'); }
+    press(String(ev.key || '').toLowerCase());
   });
+  function press(k) {
+    // A third "up" in a row still counts as the first two.
+    pos = (k === seq[pos]) ? pos + 1 : (k === seq[0] ? (pos === 2 ? 2 : 1) : 0);
+    if (pos === seq.length) { pos = 0; setMode('god'); }
+  }
+  // Phones: swipe the arrows, then tap twice for B and A (same as on bobbyvogel.com). Measured on the
+  // screen, not the page, because an up or down swipe scrolls the page along with the finger.
+  (function () {
+    var a = null, b = null;
+    function end(ev) {
+      if (!a) return;
+      var x = b.screenX - a.screenX, y = b.screenY - a.screenY, far = Math.max(Math.abs(x), Math.abs(y));
+      a = null;
+      if (ev.type === 'touchcancel' ? far >= 8 : far > 30) {
+        press(Math.abs(x) > Math.abs(y) ? (x < 0 ? 'arrowleft' : 'arrowright') : (y < 0 ? 'arrowup' : 'arrowdown'));
+      } else if (ev.type === 'touchend' && far < 12) {
+        if (pos >= 8) { ev.preventDefault(); press(seq[pos]); }   // the two taps don't press what is under them
+        else pos = 0;
+      }
+    }
+    document.addEventListener('touchstart', function (ev) {
+      a = b = ev.touches.length === 1 && !ev.target.closest('input,textarea,select') ? ev.touches[0] : null;
+    }, { passive: true });
+    document.addEventListener('touchmove', function (ev) { if (a) b = ev.touches[0]; }, { passive: true });
+    document.addEventListener('touchend', function (ev) { if (a) b = ev.changedTouches[0]; end(ev); }, { passive: false });
+    document.addEventListener('touchcancel', end);   // some phones cancel the touch once the page scrolls
+  })();
 })();
 document.addEventListener('input', function (ev) {
   if (ev.target.form && ev.target.form.id === 'bookForm' && ev.target.name in S.form) S.form[ev.target.name] = ev.target.value;
