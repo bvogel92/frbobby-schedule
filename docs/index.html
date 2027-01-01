@@ -51,6 +51,25 @@ a{color:var(--primary)}
 .toast.friends{background:#2F6B4F;color:#fff}
 .toast.god{background:var(--ink);color:var(--gilt-bright);border:1px solid var(--gilt)}
 @media (prefers-reduced-motion:reduce){.toast{transition:opacity .2s;transform:translate(-50%,0)}}
+/* How-to card, shown only on links with ?tips (see the script below). Stays until closed. */
+.tips{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:40;
+  width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 40px);overflow:auto;padding:18px 22px 20px;background:#fff;
+  border:1px solid var(--gilt);border-radius:14px;box-shadow:0 10px 36px rgba(19,38,74,.28);font-size:17px;line-height:1.45}
+.tips[hidden],.tips [hidden]{display:none}
+.tips h2{margin:0 44px 0 0;font-family:var(--display);font-weight:400;font-size:20px}
+.tips h3{margin:14px 0 2px;font-family:var(--display);font-weight:400;font-size:17px}
+.tips p{margin:0}
+.tips .friends h3{color:#2F6B4F}
+.tips .god h3{color:#7D5F1C}
+.tips kbd{display:inline-block;min-width:1.75em;padding:1px 6px;margin:2px 0;text-align:center;font:500 15px/1.5 var(--body);
+  border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;background:var(--bg)}
+.tips .keys{margin:6px 0}
+.tips button{font:inherit;cursor:pointer}
+.tips .x{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:none;color:var(--muted);font-size:26px;line-height:1}
+.tips .on{display:none;margin-top:10px;min-height:44px;padding:8px 20px;border:0;border-radius:999px;background:#2F6B4F;color:#fff}
+.tips .touch{display:none}
+/* Phones and tablets have no Shift key, so they get a button instead. */
+@media (hover:none) and (pointer:coarse){.tips .mouse{display:none}.tips .touch{display:block}.tips .on{display:inline-block}}
 </style>
 </head>
 <body>
@@ -67,6 +86,23 @@ a{color:var(--primary)}
     <p class="slow">This is taking longer than usual. <a id="direct" href="#">Open the scheduler directly</a>.</p>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <section class="tips" id="tips" aria-labelledby="tipsTitle" hidden>
+    <h2 id="tipsTitle">A few secrets for booking</h2>
+    <button type="button" class="x" id="tipsClose" aria-label="Close these instructions">×</button>
+    <div class="friends" data-tip="friends">
+      <h3>Friends mode</h3>
+      <p class="mouse">Hold <kbd>Shift</kbd> or <kbd>Control</kbd> while you click a parish or a meal. Sundays and Mondays open up for lunch and supper.</p>
+      <p class="touch">Tap the button, then choose a parish and a meal. Sundays and Mondays open up for lunch and supper.</p>
+      <button type="button" class="on" id="tipsFriends">Turn on friends mode</button>
+    </div>
+    <div class="god" data-tip="god">
+      <h3>The Konami code</h3>
+      <p class="touch">On a computer, type this on the keyboard:</p>
+      <p class="mouse">Before you fill in your details, type this on your keyboard:</p>
+      <p class="keys"><kbd aria-label="Up">↑</kbd> <kbd aria-label="Up">↑</kbd> <kbd aria-label="Down">↓</kbd> <kbd aria-label="Down">↓</kbd> <kbd aria-label="Left">←</kbd> <kbd aria-label="Right">→</kbd> <kbd aria-label="Left">←</kbd> <kbd aria-label="Right">→</kbd> <kbd>B</kbd> <kbd>A</kbd></p>
+      <p>Any kind of visit, on any day with an open time.</p>
+    </div>
+  </section>
   <noscript><p class="wrap">This page needs JavaScript. <a href="https://script.google.com/macros/s/AKfycbz10JqKE_r1G2StOqxBwUwocyOTVB_4VLEcHpnXM8UxcLWVudEAFPSttSLBALGRkH25Rw/exec">Open the scheduler directly</a>.</p></noscript>
 </main>
 
@@ -78,6 +114,9 @@ a{color:var(--primary)}
   // Pass links like ?loc=rushville, or the "Change or cancel" link from emails, through to the scheduler.
   var q = new URLSearchParams(window.location.search);
   q.delete('embed');
+  // ?tips shows how to use friends mode and the Konami code; ?tips=friends or ?tips=konami shows just one.
+  var tipsFor = q.has('tips') ? q.get('tips').toLowerCase() : null;
+  q.delete('tips');
   var direct = APP + (q.toString() ? '?' + q.toString() : '');
   q.set('embed', '1');
 
@@ -112,8 +151,24 @@ a{color:var(--primary)}
     if (typeof d.frbobbyToast === 'string') showToast(d.frbobbyToast.slice(0, 60), d.frbobbyToastMode === 'god' ? 'god' : 'friends');
   });
 
+  // The how-to card. Each tip goes away once its mode is on; the card goes away with the last one.
+  var tips = document.getElementById('tips');
+  function fitTips() {   // leave room below the page for the card, and keep the mode toast above it
+    var h = tips.hidden ? 0 : tips.offsetHeight + 20;
+    document.body.style.paddingBottom = h ? h + 16 + 'px' : '';
+    toast.style.bottom = h ? h + 12 + 'px' : '';
+  }
+  function dropTip(name) {
+    var el = tips.querySelector('[data-tip="' + name + '"]');
+    if (el) el.hidden = true;
+    if (!tips.querySelector('[data-tip]:not([hidden])')) tips.hidden = true;
+    fitTips();
+  }
+  function setFrameMode(mode) { q.set('mode', mode); frame.src = APP + '?' + q.toString(); }
+
   var toast = document.getElementById('toast'), toastTimer = null;
   function showToast(text, mode) {
+    dropTip(mode);
     toast.className = 'toast ' + mode;
     toast.textContent = text;            // text only, never HTML
     void toast.offsetWidth;
@@ -130,10 +185,20 @@ a{color:var(--primary)}
     kpos = (k === konami[kpos]) ? kpos + 1 : (k === konami[0] ? 1 : 0);
     if (kpos === konami.length) {
       kpos = 0;
-      q.set('mode', 'god');
-      frame.src = APP + '?' + q.toString();
+      setFrameMode('god');
     }
   });
+
+  if (tipsFor !== null) {
+    tips.hidden = false;
+    if (tipsFor === 'friends') dropTip('god');
+    if (tipsFor === 'konami' || tipsFor === 'god') dropTip('friends');
+    fitTips();
+    window.addEventListener('resize', fitTips);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTips);
+    document.getElementById('tipsClose').addEventListener('click', function () { tips.hidden = true; fitTips(); });
+    document.getElementById('tipsFriends').addEventListener('click', function () { dropTip('friends'); setFrameMode('friends'); });
+  }
 
   // If the scheduler hasn't reported in after a while, offer the direct link,
   // and after longer still, show the frame at screen height in case it loaded anyway.
