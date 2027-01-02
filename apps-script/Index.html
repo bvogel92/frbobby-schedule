@@ -822,41 +822,7 @@ document.addEventListener('contextmenu', function (ev) {
     // A third "up" in a row still counts as the first two.
     pos = (k === seq[pos]) ? pos + 1 : (k === seq[0] ? (pos === 2 ? 2 : 1) : 0);
     if (pos === seq.length) { pos = 0; setMode('god'); }
-    tellParent({ frbobbyKeys: pos });
   }
-  // The website page keeps the count, since a swipe down at the top of a phone page can reload it.
-  window.addEventListener('message', function (ev) {
-    var n = ev.data && ev.data.frbobbyKeys;
-    if (EMBED && ev.source === window.top && n >= 0 && n < seq.length && n % 1 === 0) pos = n;
-  });
-  tellParent({ frbobbyKeysReady: true });
-  // Phones: swipe the arrows, then tap twice for B and A (same as on bobbyvogel.com). Measured on the
-  // screen, not the page, because an up or down swipe scrolls the page along with the finger.
-  (function () {
-    // Numbers are copied at once, because iPhones reuse the touch object.
-    var a = null, x = 0, y = 0;
-    function at(t) { x = t.screenX - a.x; y = t.screenY - a.y; }
-    function end(ev) {
-      if (!a) return;
-      if (ev.type === 'touchend') at(ev.changedTouches[0]);
-      a = null;
-      var far = Math.max(Math.abs(x), Math.abs(y));
-      if (far > 24 || (ev.type === 'touchcancel' && far >= 8)) {
-        press(Math.abs(x) > Math.abs(y) ? (x < 0 ? 'arrowleft' : 'arrowright') : (y < 0 ? 'arrowup' : 'arrowdown'));
-      } else if (ev.type === 'touchend' && far < 12 && pos >= 8) {   // an earlier stray tap changes nothing
-        if (ev.cancelable) ev.preventDefault();                      // the two taps don't press what is under them
-        press(seq[pos]);
-      }
-    }
-    document.addEventListener('touchstart', function (ev) {
-      var t = ev.touches[0];
-      a = ev.touches.length === 1 && !ev.target.closest('input,textarea,select') ? { x: t.screenX, y: t.screenY } : null;
-      x = y = 0;
-    }, { passive: true });
-    document.addEventListener('touchmove', function (ev) { if (a) at(ev.touches[0]); }, { passive: true });
-    document.addEventListener('touchend', end, { passive: false });
-    document.addEventListener('touchcancel', end);   // some phones cancel the touch once the page scrolls
-  })();
 })();
 document.addEventListener('input', function (ev) {
   if (ev.target.form && ev.target.form.id === 'bookForm' && ev.target.name in S.form) S.form[ev.target.name] = ev.target.value;
