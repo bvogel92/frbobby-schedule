@@ -101,7 +101,7 @@ a{color:var(--primary)}
     </div>
     <div class="god" data-tip="god">
       <h3>The Konami code</h3>
-      <p class="touch">Tap these keys in order. Or anywhere on the page, swipe the arrows and then tap twice.</p>
+      <p class="touch">Tap these keys in order.</p>
       <p class="mouse">Before you fill in your details, type this on your keyboard:</p>
       <div class="keys" id="tipsKeys">
         <button type="button" class="key" data-k="arrowup" aria-label="Up">↑</button>
@@ -163,8 +163,6 @@ a{color:var(--primary)}
     // Jump (not smooth-scroll) back to the top on each new step: a smooth scroll running while
     // the frame changes height can freeze scrolling on iPhone Safari.
     if (d.frbobbyScroll && window.scrollY > 0) window.scrollTo(0, 0);
-    if (d.frbobbyKeysReady) { inner = e.source; sendKeys(); }
-    if (d.frbobbyKeys >= 0 && d.frbobbyKeys < konami.length && d.frbobbyKeys % 1 === 0) { kpos = d.frbobbyKeys; keepKeys(); }
     if (typeof d.frbobbyToast === 'string') showToast(d.frbobbyToast.slice(0, 60), d.frbobbyToastMode === 'god' ? 'god' : 'friends');
   });
 
@@ -206,52 +204,9 @@ a{color:var(--primary)}
     // A third "up" in a row still counts as the first two.
     kpos = (k === konami[kpos]) ? kpos + 1 : (k === konami[0] ? (kpos === 2 ? 2 : 1) : 0);
     if (kpos === konami.length) { kpos = 0; setFrameMode('god'); }
-    keepKeys();
-    sendKeys();
-  }
-  // The count is shared with the scheduler, and kept for a moment because a swipe down at the top of
-  // a phone page can reload it.
-  var inner = null;
-  function sendKeys() { if (inner) inner.postMessage({ frbobbyKeys: kpos }, '*'); }
-  function keepKeys() {
-    try { sessionStorage.setItem('keys', JSON.stringify([kpos, Date.now()])); } catch (e) { /* storage is off */ }
-    lightKeys();
-  }
-  function lightKeys() {
     for (var i = 0; i < keys.children.length; i++) keys.children[i].classList.toggle('hit', i < kpos);
   }
-  try {
-    var kept = JSON.parse(sessionStorage.getItem('keys') || '[]');
-    if (kept[0] > 0 && kept[0] < konami.length && Date.now() - kept[1] < 20000) { kpos = kept[0]; lightKeys(); }
-  } catch (e) { /* storage is off */ }
   keys.addEventListener('click', function (ev) { var b = ev.target.closest('.key'); if (b) press(b.dataset.k); });
-  // Phones: swipe the arrows, then tap twice for B and A (same as on bobbyvogel.com). Measured on the
-  // screen, not the page, because an up or down swipe scrolls the page along with the finger.
-  (function () {
-    // Numbers are copied at once, because iPhones reuse the touch object.
-    var a = null, x = 0, y = 0;
-    function at(t) { x = t.screenX - a.x; y = t.screenY - a.y; }
-    function end(ev) {
-      if (!a) return;
-      if (ev.type === 'touchend') at(ev.changedTouches[0]);
-      a = null;
-      var far = Math.max(Math.abs(x), Math.abs(y));
-      if (far > 24 || (ev.type === 'touchcancel' && far >= 8)) {
-        press(Math.abs(x) > Math.abs(y) ? (x < 0 ? 'arrowleft' : 'arrowright') : (y < 0 ? 'arrowup' : 'arrowdown'));
-      } else if (ev.type === 'touchend' && far < 12 && kpos >= 8) {   // an earlier stray tap changes nothing
-        if (ev.cancelable) ev.preventDefault();                      // the two taps don't press what is under them
-        press(konami[kpos]);
-      }
-    }
-    document.addEventListener('touchstart', function (ev) {
-      var t = ev.touches[0];
-      a = ev.touches.length === 1 && !ev.target.closest('.tips') ? { x: t.screenX, y: t.screenY } : null;
-      x = y = 0;
-    }, { passive: true });
-    document.addEventListener('touchmove', function (ev) { if (a) at(ev.touches[0]); }, { passive: true });
-    document.addEventListener('touchend', end, { passive: false });
-    document.addEventListener('touchcancel', end);   // some phones cancel the touch once the page scrolls
-  })();
 
   if (tipsFor !== null) {
     tips.hidden = false;
